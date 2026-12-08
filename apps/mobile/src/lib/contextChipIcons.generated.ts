@@ -44,6 +44,11 @@ export const PROVIDER_CHIP_ICONS: Readonly<
     source: require("../../assets/context-chip-icons/provider-fx.png"),
     tintsIcon: true,
   },
+  intuition: {
+    source: require("../../assets/context-chip-icons/provider-intuition.png"),
+    tintsIcon: false,
+    accent: "#4F46E5",
+  },
   kiro: {
     source: require("../../assets/context-chip-icons/provider-kiro.png"),
     tintsIcon: false,
