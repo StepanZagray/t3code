@@ -20,50 +20,50 @@ import {
   acpProviderOptionDescriptors,
   flattenSelectChoices,
 } from "@t3tools/provider-acp/server/sessionConfig";
-import type { IntuitionSettings } from "../settings.ts";
+import type { NousSettings } from "../settings.ts";
 
-export const INTUITION_DRIVER_KIND = ProviderDriverKind.make("intuition");
-export const INTUITION_DEFAULT_BINARY = "intuition";
-export const INTUITION_ACP_ARGS = ["acp"] as const;
+export const NOUS_DRIVER_KIND = ProviderDriverKind.make("nous");
+export const NOUS_DEFAULT_BINARY = "nous";
+export const NOUS_ACP_ARGS = ["acp"] as const;
 
-export const INTUITION_SUPPORTED_RUNTIME_MODES = [
+export const NOUS_SUPPORTED_RUNTIME_MODES = [
   "approval-required",
   "full-access",
 ] as const satisfies ReadonlyArray<RuntimeMode>;
 
-export type IntuitionAcpRuntimeSettings = Pick<IntuitionSettings, "binaryPath">;
+export type NousAcpRuntimeSettings = Pick<NousSettings, "binaryPath">;
 
-export interface IntuitionDiscoveredModel {
+export interface NousDiscoveredModel {
   readonly slug: string;
   readonly name: string;
   readonly isDefault?: boolean;
 }
 
-export interface IntuitionDiscoveredConfiguration {
-  readonly models: ReadonlyArray<IntuitionDiscoveredModel>;
+export interface NousDiscoveredConfiguration {
+  readonly models: ReadonlyArray<NousDiscoveredModel>;
   readonly optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
 }
 
 const MAX_DISCOVERED_MODELS = 128;
 
-export function buildIntuitionAcpSpawnInput(
-  settings: IntuitionAcpRuntimeSettings | null | undefined,
+export function buildNousAcpSpawnInput(
+  settings: NousAcpRuntimeSettings | null | undefined,
   cwd: string,
   environment?: NodeJS.ProcessEnv,
 ): AcpSessionRuntime.AcpSpawnInput {
   return {
-    command: settings?.binaryPath || INTUITION_DEFAULT_BINARY,
-    args: [...INTUITION_ACP_ARGS],
+    command: settings?.binaryPath || NOUS_DEFAULT_BINARY,
+    args: [...NOUS_ACP_ARGS],
     cwd,
     ...(environment === undefined ? {} : { env: environment }),
   };
 }
 
-export function extractIntuitionDiscoveredConfiguration(
+export function extractNousDiscoveredConfiguration(
   configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
   modeState?: AcpSessionModeState | undefined,
   modelState?: EffectAcpSchema.SessionModelState | null | undefined,
-): IntuitionDiscoveredConfiguration | null {
+): NousDiscoveredConfiguration | null {
   const modelOption = findModelConfigOption(configOptions);
   const currentModelId =
     modelOption?.type === "select"
@@ -82,7 +82,7 @@ export function extractIntuitionDiscoveredConfiguration(
         }));
 
   const seen = new Set<string>();
-  const models: Array<IntuitionDiscoveredModel> = [];
+  const models: Array<NousDiscoveredModel> = [];
   for (const candidate of rawModels) {
     if (models.length >= MAX_DISCOVERED_MODELS) break;
     if (candidate.slug.length === 0 || seen.has(candidate.slug)) continue;
@@ -101,29 +101,27 @@ export function extractIntuitionDiscoveredConfiguration(
   return { models, optionDescriptors };
 }
 
-export interface IntuitionAcpRuntimeInput extends Omit<
+export interface NousAcpRuntimeInput extends Omit<
   AcpSessionRuntime.AcpSessionRuntimeOptions,
   "authMethodId" | "spawn"
 > {
-  readonly settings: IntuitionAcpRuntimeSettings | null | undefined;
+  readonly settings: NousAcpRuntimeSettings | null | undefined;
   readonly environment?: NodeJS.ProcessEnv;
 }
 
-export const makeIntuitionAcpRuntime = Effect.fn("IntuitionAcpSupport.makeIntuitionAcpRuntime")(
-  function* (
-    input: IntuitionAcpRuntimeInput,
-  ): Effect.fn.Return<
-    AcpSessionRuntime.AcpSessionRuntime["Service"],
-    EffectAcpErrors.AcpError,
-    ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
-  > {
-    const { settings, environment, ...runtimeOptions } = input;
-    const context = yield* Layer.build(
-      AcpSessionRuntime.layer({
-        ...runtimeOptions,
-        spawn: buildIntuitionAcpSpawnInput(settings, input.cwd, environment),
-      }),
-    );
-    return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
-  },
-);
+export const makeNousAcpRuntime = Effect.fn("NousAcpSupport.makeNousAcpRuntime")(function* (
+  input: NousAcpRuntimeInput,
+): Effect.fn.Return<
+  AcpSessionRuntime.AcpSessionRuntime["Service"],
+  EffectAcpErrors.AcpError,
+  ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
+> {
+  const { settings, environment, ...runtimeOptions } = input;
+  const context = yield* Layer.build(
+    AcpSessionRuntime.layer({
+      ...runtimeOptions,
+      spawn: buildNousAcpSpawnInput(settings, input.cwd, environment),
+    }),
+  );
+  return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));
+});

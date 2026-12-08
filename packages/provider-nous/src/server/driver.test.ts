@@ -17,63 +17,57 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { intuitionClient } from "../client.ts";
-import { IntuitionSettings } from "../settings.ts";
+import { nousClient } from "../client.ts";
+import { NousSettings } from "../settings.ts";
 import {
-  buildIntuitionAcpSpawnInput,
-  extractIntuitionDiscoveredConfiguration,
-  INTUITION_ACP_ARGS,
-  INTUITION_DEFAULT_BINARY,
-  INTUITION_DRIVER_KIND,
+  buildNousAcpSpawnInput,
+  extractNousDiscoveredConfiguration,
+  NOUS_ACP_ARGS,
+  NOUS_DEFAULT_BINARY,
+  NOUS_DRIVER_KIND,
 } from "./acpSupport.ts";
-import { IntuitionProviderCapabilitiesV2 } from "./adapter.ts";
-import { IntuitionDriver } from "./driver.ts";
-import {
-  INTUITION_DEFAULT_MODELS,
-  INTUITION_DEFAULT_MODEL_SLUG,
-  mergeIntuitionModels,
-} from "./status.ts";
+import { NousProviderCapabilitiesV2 } from "./adapter.ts";
+import { NousDriver } from "./driver.ts";
+import { NOUS_DEFAULT_MODELS, NOUS_DEFAULT_MODEL_SLUG, mergeNousModels } from "./status.ts";
 
-const decodeSettings = Schema.decodeUnknownSync(IntuitionSettings);
+const decodeSettings = Schema.decodeUnknownSync(NousSettings);
 
-describe("IntuitionModel provider registration & command resolution", () => {
-  it("registers client and driver metadata for intuition", () => {
-    assert.equal(intuitionClient.driverKind, INTUITION_DRIVER_KIND);
-    assert.equal(intuitionClient.label, "IntuitionModel");
-    assert.equal(IntuitionDriver.driverKind, INTUITION_DRIVER_KIND);
-    assert.equal(IntuitionDriver.metadata.displayName, "IntuitionModel");
-    assert.isTrue(IntuitionDriver.metadata.supportsMultipleInstances);
-    assert.isDefined(intuitionClient.icon);
-    assert.isNotEmpty(intuitionClient.icon.paths);
+describe("Nous provider registration & command resolution", () => {
+  it("registers client and driver metadata for nous", () => {
+    assert.equal(nousClient.driverKind, NOUS_DRIVER_KIND);
+    assert.equal(nousClient.label, "Nous");
+    assert.equal(NousDriver.driverKind, NOUS_DRIVER_KIND);
+    assert.equal(NousDriver.metadata.displayName, "Nous");
+    assert.isTrue(NousDriver.metadata.supportsMultipleInstances);
+    assert.isDefined(nousClient.icon);
+    assert.isNotEmpty(nousClient.icon.paths);
   });
 
-  it("resolves binary path from settings or defaults to `intuition` on PATH and always passes ['acp']", () => {
-    assert.equal(decodeSettings({}).binaryPath, INTUITION_DEFAULT_BINARY);
-    assert.equal(decodeSettings({ binaryPath: "" }).binaryPath, INTUITION_DEFAULT_BINARY);
+  it("resolves binary path from settings or defaults to `nous` on PATH and always passes ['acp']", () => {
+    assert.equal(decodeSettings({}).binaryPath, NOUS_DEFAULT_BINARY);
+    assert.equal(decodeSettings({ binaryPath: "" }).binaryPath, NOUS_DEFAULT_BINARY);
 
     assert.deepEqual(
-      buildIntuitionAcpSpawnInput(
-        decodeSettings({ binaryPath: "/opt/intuition/bin/intuition" }),
-        "/work",
-        { FOO: "bar" },
-      ),
+      buildNousAcpSpawnInput(decodeSettings({ binaryPath: "/opt/nous/bin/nous" }), "/work", {
+        FOO: "bar",
+      }),
       {
-        command: "/opt/intuition/bin/intuition",
-        args: [...INTUITION_ACP_ARGS],
+        command: "/opt/nous/bin/nous",
+        args: [...NOUS_ACP_ARGS],
         cwd: "/work",
         env: { FOO: "bar" },
       },
     );
 
-    assert.deepEqual(buildIntuitionAcpSpawnInput(decodeSettings({}), "/work", {}), {
-      command: INTUITION_DEFAULT_BINARY,
+    assert.deepEqual(buildNousAcpSpawnInput(decodeSettings({}), "/work", {}), {
+      command: NOUS_DEFAULT_BINARY,
       args: ["acp"],
       cwd: "/work",
       env: {},
     });
 
-    assert.deepEqual(buildIntuitionAcpSpawnInput(undefined, "/work"), {
-      command: INTUITION_DEFAULT_BINARY,
+    assert.deepEqual(buildNousAcpSpawnInput(undefined, "/work"), {
+      command: NOUS_DEFAULT_BINARY,
       args: ["acp"],
       cwd: "/work",
     });
@@ -81,16 +75,16 @@ describe("IntuitionModel provider registration & command resolution", () => {
 
   it("exposes default SB8R models and merges dynamically discovered ACP session models & configOptions", () => {
     assert.deepEqual(
-      INTUITION_DEFAULT_MODELS.map((model) => [model.slug, model.name]),
+      NOUS_DEFAULT_MODELS.map((model) => [model.slug, model.name]),
       [
         ["sb8r-0.5b-latest", "SB8R-0.5B-1M Latest"],
         ["sb8r-0.5b-10gb", "SB8R-0.5B-1M 10GB"],
         ["sb8r-mock", "SB8R Mock (Offline Test)"],
       ],
     );
-    assert.equal(INTUITION_DEFAULT_MODEL_SLUG, "sb8r-0.5b-latest");
+    assert.equal(NOUS_DEFAULT_MODEL_SLUG, "sb8r-0.5b-latest");
 
-    const fromModelState = extractIntuitionDiscoveredConfiguration(
+    const fromModelState = extractNousDiscoveredConfiguration(
       [
         {
           id: "thought_level",
@@ -124,7 +118,7 @@ describe("IntuitionModel provider registration & command resolution", () => {
     assert.equal(fromModelState.optionDescriptors.length, 1);
     assert.equal(fromModelState.optionDescriptors[0]?.id, "thought_level");
 
-    const merged = mergeIntuitionModels(
+    const merged = mergeNousModels(
       decodeSettings({ customModels: ["sb8r-custom-ckpt"] }),
       fromModelState,
     );
@@ -135,7 +129,7 @@ describe("IntuitionModel provider registration & command resolution", () => {
     assert.equal(merged[0]?.isDefault, true);
     assert.equal(merged[0]?.capabilities?.optionDescriptors?.[0]?.id, "thought_level");
 
-    const fromConfigOption = extractIntuitionDiscoveredConfiguration([
+    const fromConfigOption = extractNousDiscoveredConfiguration([
       {
         id: "model",
         name: "Model",
@@ -159,12 +153,12 @@ describe("IntuitionModel provider registration & command resolution", () => {
   });
 
   it("declares honest baseline ACP capabilities", () => {
-    assert.isTrue(IntuitionProviderCapabilitiesV2.streaming.streamsAssistantText);
-    assert.isTrue(IntuitionProviderCapabilitiesV2.streaming.streamsReasoning);
-    assert.isTrue(IntuitionProviderCapabilitiesV2.tools.emitsToolStarted);
-    assert.isTrue(IntuitionProviderCapabilitiesV2.tools.emitsToolCompleted);
-    assert.isTrue(IntuitionProviderCapabilitiesV2.turns.supportsInterrupt);
-    assert.isFalse(IntuitionProviderCapabilitiesV2.sessions.supportsModelSwitchInSession);
+    assert.isTrue(NousProviderCapabilitiesV2.streaming.streamsAssistantText);
+    assert.isTrue(NousProviderCapabilitiesV2.streaming.streamsReasoning);
+    assert.isTrue(NousProviderCapabilitiesV2.tools.emitsToolStarted);
+    assert.isTrue(NousProviderCapabilitiesV2.tools.emitsToolCompleted);
+    assert.isTrue(NousProviderCapabilitiesV2.turns.supportsInterrupt);
+    assert.isFalse(NousProviderCapabilitiesV2.sessions.supportsModelSwitchInSession);
   });
 });
 
@@ -198,7 +192,7 @@ function versionSpawner(
           _tag: "NotFound",
           module: "ChildProcess",
           method: "spawn",
-          pathOrDescriptor: standard ? command.command : "intuition",
+          pathOrDescriptor: standard ? command.command : "nous",
         }),
       );
     }
@@ -211,7 +205,7 @@ function versionSpawner(
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
         stdin: Sink.drain,
-        stdout: isVersion ? Stream.encodeText(Stream.make("intuition 0.1.0\n")) : Stream.empty,
+        stdout: isVersion ? Stream.encodeText(Stream.make("nous 0.1.0\n")) : Stream.empty,
         stderr: Stream.empty,
         all: Stream.empty,
         getInputFd: () => Sink.drain,
@@ -221,13 +215,13 @@ function versionSpawner(
   });
 }
 
-it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
+it.layer(layerTest)("NousDriver runtime probes", (it) => {
   it.effect("reports disabled status without spawning when disabled", () =>
     Effect.gen(function* () {
       const launches: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
         [];
-      const instance = yield* IntuitionDriver.create({
-        instanceId: ProviderInstanceId.make("intuition"),
+      const instance = yield* NousDriver.create({
+        instanceId: ProviderInstanceId.make("nous"),
         displayName: undefined,
         enabled: false,
         environment: [],
@@ -242,7 +236,7 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
       assert.isEmpty(launches);
       assert.isFalse(snapshot.enabled);
       assert.equal(snapshot.status, "disabled");
-      assert.equal(snapshot.driver, INTUITION_DRIVER_KIND);
+      assert.equal(snapshot.driver, NOUS_DRIVER_KIND);
       assert.equal(snapshot.models.length, 3);
     }),
   );
@@ -251,8 +245,8 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
     Effect.gen(function* () {
       const launches: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
         [];
-      const instance = yield* IntuitionDriver.create({
-        instanceId: ProviderInstanceId.make("intuition"),
+      const instance = yield* NousDriver.create({
+        instanceId: ProviderInstanceId.make("nous"),
         displayName: undefined,
         enabled: true,
         environment: [],
@@ -267,11 +261,8 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
       const snapshot = yield* instance.snapshot.refresh;
       assert.isFalse(snapshot.installed);
       assert.equal(snapshot.status, "error");
-      assert.equal(
-        snapshot.message,
-        "IntuitionModel CLI (`intuition`) is not installed or not on PATH.",
-      );
-      assert.deepEqual(launches, [{ command: "intuition", args: ["--version"] }]);
+      assert.equal(snapshot.message, "Nous CLI (`nous`) is not installed or not on PATH.");
+      assert.deepEqual(launches, [{ command: "nous", args: ["--version"] }]);
     }),
   );
 
@@ -282,12 +273,12 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
         const path = yield* Path.Path;
         const launches: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
           [];
-        const instance = yield* IntuitionDriver.create({
-          instanceId: ProviderInstanceId.make("intuition"),
+        const instance = yield* NousDriver.create({
+          instanceId: ProviderInstanceId.make("nous"),
           displayName: undefined,
           enabled: true,
           environment: [],
-          config: decodeSettings({ binaryPath: "~/bin/intuition" }),
+          config: decodeSettings({ binaryPath: "~/bin/nous" }),
         }).pipe(
           Effect.provideService(HostProcess.HomeDirectory, "/test-home"),
           Effect.provideService(HostProcess.Environment, {}),
@@ -302,7 +293,7 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
         assert.equal(snapshot.version, "0.1.0");
         assert.equal(snapshot.auth.status, "authenticated");
         assert.deepEqual(launches, [
-          { command: path.join("/test-home", "bin", "intuition"), args: ["--version"] },
+          { command: path.join("/test-home", "bin", "nous"), args: ["--version"] },
         ]);
         assert.deepEqual(
           snapshot.models.map((model) => model.slug),

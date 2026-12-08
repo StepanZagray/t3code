@@ -18,26 +18,26 @@ import {
   type ServerProviderDraft,
   spawnAndCollect,
 } from "@t3tools/provider-core/server/snapshotProbe";
-import type { IntuitionSettings } from "../settings.ts";
+import type { NousSettings } from "../settings.ts";
 import {
-  INTUITION_DEFAULT_BINARY,
-  INTUITION_DRIVER_KIND,
-  INTUITION_SUPPORTED_RUNTIME_MODES,
-  type IntuitionDiscoveredConfiguration,
+  NOUS_DEFAULT_BINARY,
+  NOUS_DRIVER_KIND,
+  NOUS_SUPPORTED_RUNTIME_MODES,
+  type NousDiscoveredConfiguration,
 } from "./acpSupport.ts";
 
-const INTUITION_PRESENTATION = {
-  displayName: "IntuitionModel",
+const NOUS_PRESENTATION = {
+  displayName: "Nous",
   showInteractionModeToggle: false,
-  supportedRuntimeModes: INTUITION_SUPPORTED_RUNTIME_MODES,
+  supportedRuntimeModes: NOUS_SUPPORTED_RUNTIME_MODES,
 } as const;
 
 const EMPTY_CAPABILITIES: ModelCapabilities = createModelCapabilities({ optionDescriptors: [] });
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 
-export const INTUITION_DEFAULT_MODEL_SLUG = "sb8r-0.5b-latest";
+export const NOUS_DEFAULT_MODEL_SLUG = "sb8r-0.5b-latest";
 
-export const INTUITION_DEFAULT_MODELS: ReadonlyArray<ServerProviderModel> = [
+export const NOUS_DEFAULT_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
     slug: "sb8r-0.5b-latest",
     name: "SB8R-0.5B-1M Latest",
@@ -59,9 +59,9 @@ export const INTUITION_DEFAULT_MODELS: ReadonlyArray<ServerProviderModel> = [
   },
 ];
 
-export function mergeIntuitionModels(
-  settings: Pick<IntuitionSettings, "customModels">,
-  discovered?: IntuitionDiscoveredConfiguration | null,
+export function mergeNousModels(
+  settings: Pick<NousSettings, "customModels">,
+  discovered?: NousDiscoveredConfiguration | null,
 ): ReadonlyArray<ServerProviderModel> {
   const capabilities =
     discovered && discovered.optionDescriptors.length > 0
@@ -71,7 +71,7 @@ export function mergeIntuitionModels(
   const discoveredModels = discovered?.models ?? [];
   const baseModels: ReadonlyArray<ServerProviderModel> =
     discoveredModels.length === 0
-      ? INTUITION_DEFAULT_MODELS.map((model) => ({ ...model, capabilities }))
+      ? NOUS_DEFAULT_MODELS.map((model) => ({ ...model, capabilities }))
       : (() => {
           const seen = new Set<string>();
           const hasDiscoveredDefault = discoveredModels.some((model) => model.isDefault === true);
@@ -87,7 +87,7 @@ export function mergeIntuitionModels(
               capabilities,
             });
           }
-          for (const fallback of INTUITION_DEFAULT_MODELS) {
+          for (const fallback of NOUS_DEFAULT_MODELS) {
             if (seen.has(fallback.slug)) continue;
             seen.add(fallback.slug);
             merged.push({
@@ -103,27 +103,27 @@ export function mergeIntuitionModels(
 }
 
 const snapshot = (
-  settings: IntuitionSettings,
+  settings: NousSettings,
   checkedAt: string,
   probe: ProviderProbeResult,
-  discovered?: IntuitionDiscoveredConfiguration | null,
+  discovered?: NousDiscoveredConfiguration | null,
 ): ServerProviderDraft => ({
   ...buildServerProvider({
-    driver: INTUITION_DRIVER_KIND,
-    presentation: INTUITION_PRESENTATION,
+    driver: NOUS_DRIVER_KIND,
+    presentation: NOUS_PRESENTATION,
     enabled: settings.enabled,
     checkedAt,
-    models: mergeIntuitionModels(settings, discovered),
+    models: mergeNousModels(settings, discovered),
     probe,
   }),
   supportsTextGeneration: false,
 });
 
-export const buildInitialIntuitionProviderSnapshot = Effect.fn(
-  "IntuitionProvider.buildInitialIntuitionProviderSnapshot",
+export const buildInitialNousProviderSnapshot = Effect.fn(
+  "NousProvider.buildInitialNousProviderSnapshot",
 )(function* (
-  settings: IntuitionSettings,
-  discovered?: IntuitionDiscoveredConfiguration | null,
+  settings: NousSettings,
+  discovered?: NousDiscoveredConfiguration | null,
 ): Effect.fn.Return<ServerProviderDraft> {
   const now = yield* DateTime.now;
   return snapshot(
@@ -135,19 +135,19 @@ export const buildInitialIntuitionProviderSnapshot = Effect.fn(
       status: "warning",
       auth: { status: "unknown" },
       message: settings.enabled
-        ? "Checking IntuitionModel CLI availability..."
-        : "IntuitionModel is disabled in T3 Code settings.",
+        ? "Checking Nous CLI availability..."
+        : "Nous is disabled in T3 Code settings.",
     },
     discovered,
   );
 });
 
-const runIntuitionCli = Effect.fn("IntuitionProvider.runIntuitionCli")(function* (
-  settings: IntuitionSettings,
+const runNousCli = Effect.fn("NousProvider.runNousCli")(function* (
+  settings: NousSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
 ) {
-  const command = settings.binaryPath || INTUITION_DEFAULT_BINARY;
+  const command = settings.binaryPath || NOUS_DEFAULT_BINARY;
   const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
   return yield* spawnAndCollect(
     command,
@@ -158,10 +158,10 @@ const runIntuitionCli = Effect.fn("IntuitionProvider.runIntuitionCli")(function*
   );
 });
 
-export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderStatus")(function* (
-  settings: IntuitionSettings,
+export const checkNousProviderStatus = Effect.fn("checkNousProviderStatus")(function* (
+  settings: NousSettings,
   environment: NodeJS.ProcessEnv,
-  discovered?: IntuitionDiscoveredConfiguration | null,
+  discovered?: NousDiscoveredConfiguration | null,
 ): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!settings.enabled) {
@@ -173,16 +173,16 @@ export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderSta
         version: null,
         status: "warning",
         auth: { status: "unknown" },
-        message: "IntuitionModel is disabled in T3 Code settings.",
+        message: "Nous is disabled in T3 Code settings.",
       },
       discovered,
     );
   }
 
   const probeEnvironment = providerProbeEnvironment(environment);
-  const versionResult = yield* runIntuitionCli(settings, ["--version"], probeEnvironment).pipe(
+  const versionResult = yield* runNousCli(settings, ["--version"], probeEnvironment).pipe(
     Effect.timeoutOption(
-      resolveProviderProbeTimeoutMs("intuition", VERSION_PROBE_TIMEOUT_MS, environment),
+      resolveProviderProbeTimeoutMs("nous", VERSION_PROBE_TIMEOUT_MS, environment),
     ),
     Effect.result,
   );
@@ -197,8 +197,8 @@ export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderSta
         status: "error",
         auth: { status: "unknown" },
         message: missing
-          ? "IntuitionModel CLI (`intuition`) is not installed or not on PATH."
-          : "Failed to run `intuition --version`.",
+          ? "Nous CLI (`nous`) is not installed or not on PATH."
+          : "Failed to run `nous --version`.",
       },
       discovered,
     );
@@ -215,7 +215,7 @@ export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderSta
         version,
         status: "error",
         auth: { status: "unknown" },
-        message: "IntuitionModel CLI is installed but failed to run.",
+        message: "Nous CLI is installed but failed to run.",
       },
       discovered,
     );

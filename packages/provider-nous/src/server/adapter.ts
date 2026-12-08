@@ -30,30 +30,30 @@ import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import { IntuitionSettings } from "../settings.ts";
+import { NousSettings } from "../settings.ts";
 import {
-  extractIntuitionDiscoveredConfiguration,
-  INTUITION_DRIVER_KIND,
-  type IntuitionDiscoveredConfiguration,
-  makeIntuitionAcpRuntime,
+  extractNousDiscoveredConfiguration,
+  NOUS_DRIVER_KIND,
+  type NousDiscoveredConfiguration,
+  makeNousAcpRuntime,
 } from "./acpSupport.ts";
 
-const INTUITION_PROVIDER = INTUITION_DRIVER_KIND;
-const DEFAULT_INTUITION_SETTINGS = Schema.decodeSync(IntuitionSettings)({});
+const NOUS_PROVIDER = NOUS_DRIVER_KIND;
+const DEFAULT_NOUS_SETTINGS = Schema.decodeSync(NousSettings)({});
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
-export const IntuitionProviderCapabilitiesV2 = {
+export const NousProviderCapabilitiesV2 = {
   ...AcpProviderCapabilitiesV2,
 } satisfies OrchestrationV2ProviderCapabilities;
 
-export interface IntuitionAdapterV2Options {
+export interface NousAdapterV2Options {
   readonly instanceId: Parameters<typeof makeAcpAdapterV2>[0]["instanceId"];
-  readonly settings: IntuitionSettings;
+  readonly settings: NousSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly selfInvocation: SelfInvocation;
   readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
   readonly onDiscoveredConfiguration?: (
-    discovered: IntuitionDiscoveredConfiguration,
+    discovered: NousDiscoveredConfiguration,
   ) => Effect.Effect<void>;
   readonly makeRuntime?: (
     input: AcpAdapterV2RuntimeInput,
@@ -66,7 +66,7 @@ export interface IntuitionAdapterV2Options {
   readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]["testHooks"];
 }
 
-function intuitionPromptFailure(cause: unknown) {
+function nousPromptFailure(cause: unknown) {
   return makeProviderFailure({
     cause,
     ...(isAcpRequestError(cause) ? { message: cause.errorMessage, code: String(cause.code) } : {}),
@@ -74,12 +74,12 @@ function intuitionPromptFailure(cause: unknown) {
   });
 }
 
-function makeIntuitionAcpAdapterFlavor(options: IntuitionAdapterV2Options): AcpAdapterV2Flavor {
+function makeNousAcpAdapterFlavor(options: NousAdapterV2Options): AcpAdapterV2Flavor {
   const makeRuntime =
     options.makeRuntime ??
     ((input: AcpAdapterV2RuntimeInput) => {
       const { runtimePolicy: _runtimePolicy, processEnvironment, ...runtimeInput } = input;
-      return makeIntuitionAcpRuntime({
+      return makeNousAcpRuntime({
         ...runtimeInput,
         settings: options.settings,
         environment: { ...options.environment, ...processEnvironment },
@@ -87,17 +87,17 @@ function makeIntuitionAcpAdapterFlavor(options: IntuitionAdapterV2Options): AcpA
     });
 
   return {
-    driver: INTUITION_PROVIDER,
-    runtimeHarness: "IntuitionModel",
-    capabilities: IntuitionProviderCapabilitiesV2,
+    driver: NOUS_PROVIDER,
+    runtimeHarness: "Nous",
+    capabilities: NousProviderCapabilitiesV2,
     customModels: readCustomModelEntries(options.settings.customModels).map((entry) => entry.slug),
     makeRuntime,
-    promptFailure: intuitionPromptFailure,
+    promptFailure: nousPromptFailure,
     ...(options.onDiscoveredConfiguration === undefined
       ? {}
       : {
           onSessionConfigurationUpdate: (configOptions, modeState, modelState) => {
-            const discovered = extractIntuitionDiscoveredConfiguration(
+            const discovered = extractNousDiscoveredConfiguration(
               configOptions,
               modeState,
               modelState,
@@ -111,19 +111,17 @@ function makeIntuitionAcpAdapterFlavor(options: IntuitionAdapterV2Options): AcpA
   };
 }
 
-const makeIntuitionAdapterV2 = Effect.fn("makeIntuitionAdapterV2")(function* (
-  options: IntuitionAdapterV2Options,
-) {
+const makeNousAdapterV2 = Effect.fn("makeNousAdapterV2")(function* (options: NousAdapterV2Options) {
   return yield* makeAcpAdapterV2({
     instanceId: options.instanceId,
-    flavor: makeIntuitionAcpAdapterFlavor(options),
+    flavor: makeNousAcpAdapterFlavor(options),
     selfInvocation: options.selfInvocation,
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
     ...(options.testHooks === undefined ? {} : { testHooks: options.testHooks }),
   });
 });
 
-export type IntuitionAdapterV2DriverEnv =
+export type NousAdapterV2DriverEnv =
   | ChildProcessSpawner.ChildProcessSpawner
   | SecureRandom.SecureRandom
   | FileSystem.FileSystem
@@ -133,19 +131,19 @@ export type IntuitionAdapterV2DriverEnv =
   | ProviderEventLoggers.ProviderEventLoggers
   | ProviderHost.ProviderHost;
 
-export const makeIntuitionAdapterV2Driver = (
-  onDiscoveredConfiguration?: (discovered: IntuitionDiscoveredConfiguration) => Effect.Effect<void>,
-): ProviderAdapterDriver<IntuitionSettings, IntuitionAdapterV2DriverEnv> => ({
-  driverKind: INTUITION_PROVIDER,
-  configSchema: IntuitionSettings,
-  defaultConfig: (): IntuitionSettings => DEFAULT_INTUITION_SETTINGS,
-  create: Effect.fn("IntuitionAdapterV2Driver.create")(
-    function* (input: ProviderAdapterDriverCreateInput<IntuitionSettings>) {
+export const makeNousAdapterV2Driver = (
+  onDiscoveredConfiguration?: (discovered: NousDiscoveredConfiguration) => Effect.Effect<void>,
+): ProviderAdapterDriver<NousSettings, NousAdapterV2DriverEnv> => ({
+  driverKind: NOUS_PROVIDER,
+  configSchema: NousSettings,
+  defaultConfig: (): NousSettings => DEFAULT_NOUS_SETTINGS,
+  create: Effect.fn("NousAdapterV2Driver.create")(
+    function* (input: ProviderAdapterDriverCreateInput<NousSettings>) {
       const hostEnvironment = yield* HostProcess.Environment;
       const selfInvocation = yield* resolveSelfInvocation();
       const providerEventLoggers = yield* ProviderEventLoggers.ProviderEventLoggers;
       const makeNativeLogger = yield* makeAcpNativeLoggerFactory();
-      return yield* makeIntuitionAdapterV2({
+      return yield* makeNousAdapterV2({
         instanceId: input.instanceId,
         settings: { ...input.config, enabled: input.enabled },
         environment: yield* mergeProviderInstanceEnvironment(input.environment, hostEnvironment),
@@ -154,7 +152,7 @@ export const makeIntuitionAdapterV2Driver = (
         nativeLogging: (threadId) =>
           makeNativeLogger({
             nativeEventLogger: providerEventLoggers.native,
-            provider: INTUITION_PROVIDER,
+            provider: NOUS_PROVIDER,
             threadId,
           }),
       });
@@ -164,9 +162,9 @@ export const makeIntuitionAdapterV2Driver = (
         Effect.mapError(
           (cause) =>
             new ProviderAdapterDriverCreateError({
-              driver: INTUITION_PROVIDER,
+              driver: NOUS_PROVIDER,
               instanceId: input.instanceId,
-              detail: "Failed to create IntuitionModel ACP adapter.",
+              detail: "Failed to create Nous ACP adapter.",
               cause,
             }),
         ),

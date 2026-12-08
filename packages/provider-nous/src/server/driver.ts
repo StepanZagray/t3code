@@ -26,19 +26,19 @@ import {
   type ProviderSnapshotSettings,
 } from "@t3tools/provider-core/server/snapshotSettings";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
-import { IntuitionSettings } from "../settings.ts";
-import { INTUITION_DRIVER_KIND, type IntuitionDiscoveredConfiguration } from "./acpSupport.ts";
-import { type IntuitionAdapterV2DriverEnv, makeIntuitionAdapterV2Driver } from "./adapter.ts";
+import { NousSettings } from "../settings.ts";
+import { NOUS_DRIVER_KIND, type NousDiscoveredConfiguration } from "./acpSupport.ts";
+import { type NousAdapterV2DriverEnv, makeNousAdapterV2Driver } from "./adapter.ts";
 import {
-  buildInitialIntuitionProviderSnapshot,
-  checkIntuitionProviderStatus,
-  mergeIntuitionModels,
+  buildInitialNousProviderSnapshot,
+  checkNousProviderStatus,
+  mergeNousModels,
 } from "./status.ts";
 
-const decodeIntuitionSettings = Schema.decodeSync(IntuitionSettings);
+const decodeNousSettings = Schema.decodeSync(NousSettings);
 
 const MAINTENANCE = makeManualOnlyProviderMaintenanceCapabilities({
-  provider: INTUITION_DRIVER_KIND,
+  provider: NOUS_DRIVER_KIND,
   packageName: null,
 });
 
@@ -47,7 +47,7 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
     Effect.fail(
       new TextGenerationError({
         operation,
-        detail: "IntuitionModel does not provide application text generation.",
+        detail: "Nous does not provide application text generation.",
       }),
     );
   return {
@@ -60,20 +60,20 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   };
 })();
 
-export type IntuitionDriverEnv =
-  | IntuitionAdapterV2DriverEnv
+export type NousDriverEnv =
+  | NousAdapterV2DriverEnv
   | ChildProcessSpawner.ChildProcessSpawner
   | ProviderHost.ProviderHost;
 
-export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverEnv> = {
-  driverKind: INTUITION_DRIVER_KIND,
+export const NousDriver: ProviderDriver<NousSettings, NousDriverEnv> = {
+  driverKind: NOUS_DRIVER_KIND,
   metadata: {
-    displayName: "IntuitionModel",
+    displayName: "Nous",
     supportsMultipleInstances: true,
   },
-  configSchema: IntuitionSettings,
-  defaultConfig: (): IntuitionSettings => decodeIntuitionSettings({}),
-  create: Effect.fn("IntuitionDriver.create")(function* ({
+  configSchema: NousSettings,
+  defaultConfig: (): NousSettings => decodeNousSettings({}),
+  create: Effect.fn("NousDriver.create")(function* ({
     instanceId,
     displayName,
     accentColor,
@@ -87,12 +87,12 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
       yield* HostProcess.Environment,
     );
     const continuationIdentity = defaultProviderContinuationIdentity({
-      driverKind: INTUITION_DRIVER_KIND,
+      driverKind: NOUS_DRIVER_KIND,
       instanceId,
     });
     const stampIdentity = withInstanceIdentity({
       instanceId,
-      driverKind: INTUITION_DRIVER_KIND,
+      driverKind: NOUS_DRIVER_KIND,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
@@ -101,14 +101,14 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
       ...config,
       enabled,
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
-    } satisfies IntuitionSettings;
+    } satisfies NousSettings;
 
-    const discoveredRef = yield* Ref.make<IntuitionDiscoveredConfiguration | null>(null);
+    const discoveredRef = yield* Ref.make<NousDiscoveredConfiguration | null>(null);
     const discoveredChanges = yield* Effect.acquireRelease(
-      PubSub.unbounded<IntuitionDiscoveredConfiguration>(),
+      PubSub.unbounded<NousDiscoveredConfiguration>(),
       PubSub.shutdown,
     );
-    const publishDiscovered = (discovered: IntuitionDiscoveredConfiguration) =>
+    const publishDiscovered = (discovered: NousDiscoveredConfiguration) =>
       Ref.modify(discoveredRef, (current) =>
         Equal.equals(current, discovered)
           ? ([false, current] as const)
@@ -120,7 +120,7 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
       );
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
-    const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<IntuitionSettings>>({
+    const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<NousSettings>>({
       resolveMaintenance: () => Effect.succeed(MAINTENANCE),
       getSettings: snapshotSettings.getSettings,
       streamSettings: snapshotSettings.streamSettings,
@@ -128,18 +128,18 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
       initialSnapshot: (settings) =>
         Ref.get(discoveredRef).pipe(
           Effect.flatMap((discovered) =>
-            buildInitialIntuitionProviderSnapshot(settings.provider, discovered),
+            buildInitialNousProviderSnapshot(settings.provider, discovered),
           ),
           Effect.map(stampIdentity),
         ),
       checkProvider: Ref.get(discoveredRef).pipe(
         Effect.flatMap((discovered) =>
-          checkIntuitionProviderStatus(effectiveConfig, processEnv, discovered),
+          checkNousProviderStatus(effectiveConfig, processEnv, discovered),
         ),
         Effect.map(stampIdentity),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
-      enrichSnapshot: Effect.fn("IntuitionDriver.enrichSnapshot")(function* ({
+      enrichSnapshot: Effect.fn("NousDriver.enrichSnapshot")(function* ({
         settings,
         getSnapshot,
         publishSnapshot,
@@ -152,7 +152,7 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
               Effect.flatMap((current) =>
                 publishSnapshot({
                   ...current,
-                  models: mergeIntuitionModels(settings.provider, discovered),
+                  models: mergeNousModels(settings.provider, discovered),
                 }),
               ),
             ),
@@ -163,15 +163,15 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
       Effect.mapError(
         (cause) =>
           new ProviderDriverError({
-            driver: INTUITION_DRIVER_KIND,
+            driver: NOUS_DRIVER_KIND,
             instanceId,
-            detail: "Failed to build IntuitionModel snapshot.",
+            detail: "Failed to build Nous snapshot.",
             cause,
           }),
       ),
     );
 
-    const orchestrationAdapter = yield* makeIntuitionAdapterV2Driver(publishDiscovered)
+    const orchestrationAdapter = yield* makeNousAdapterV2Driver(publishDiscovered)
       .create({
         instanceId,
         displayName,
@@ -184,9 +184,9 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
         Effect.mapError(
           (cause) =>
             new ProviderDriverError({
-              driver: INTUITION_DRIVER_KIND,
+              driver: NOUS_DRIVER_KIND,
               instanceId,
-              detail: "Failed to build IntuitionModel orchestration adapter.",
+              detail: "Failed to build Nous orchestration adapter.",
               cause,
             }),
         ),
@@ -194,7 +194,7 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
 
     return {
       instanceId,
-      driverKind: INTUITION_DRIVER_KIND,
+      driverKind: NOUS_DRIVER_KIND,
       continuationIdentity,
       displayName,
       accentColor,

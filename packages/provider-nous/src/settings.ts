@@ -6,17 +6,17 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-export const IntuitionSettings = makeProviderSettingsSchema(
+export const NousSettings = makeProviderSettingsSchema(
   {
     enabled: Schema.Boolean.pipe(
       Schema.withDecodingDefault(Effect.succeed(false)),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
-    binaryPath: makeBinaryPathSetting("intuition").pipe(
+    binaryPath: makeBinaryPathSetting("nous").pipe(
       Schema.annotateKey({
         title: "Binary path",
-        description: "Path to the IntuitionModel CLI binary.",
-        providerSettingsForm: { placeholder: "intuition", clearWhenEmpty: "omit" },
+        description: "Path to the Nous CLI binary (IntuitionModel harness).",
+        providerSettingsForm: { placeholder: "nous", clearWhenEmpty: "omit" },
       }),
     ),
     customModels: Schema.Array(CustomModelSetting).pipe(
@@ -28,4 +28,4 @@ export const IntuitionSettings = makeProviderSettingsSchema(
     order: ["binaryPath"],
   },
 );
-export type IntuitionSettings = typeof IntuitionSettings.Type;
+export type NousSettings = typeof NousSettings.Type;

@@ -1,7 +1,7 @@
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { defineProviderClient } from "@t3tools/provider-core/client";
 
-import { IntuitionSettings } from "./settings.ts";
+import { NousSettings } from "./settings.ts";
 
 const TILE =
   "M5.2 0H18.8A5.2 5.2 0 0 1 24 5.2V18.8A5.2 5.2 0 0 1 18.8 24H5.2A5.2 5.2 0 0 1 0 18.8V5.2A5.2 5.2 0 0 1 5.2 0Z";
@@ -11,10 +11,10 @@ const CORE = "M12 9.4A2.6 2.6 0 1 1 12 14.6A2.6 2.6 0 1 1 12 9.4Z";
 const WHITE = { light: "#FFFFFF", dark: "#FFFFFF" };
 const INDIGO = { light: "#4F46E5", dark: "#4F46E5" };
 
-export const intuitionClient = defineProviderClient({
-  driverKind: ProviderDriverKind.make("intuition"),
-  label: "IntuitionModel",
-  settingsSchema: IntuitionSettings,
+export const nousClient = defineProviderClient({
+  driverKind: ProviderDriverKind.make("nous"),
+  label: "Nous",
+  settingsSchema: NousSettings,
   icon: {
     viewBox: "0 0 24 24",
     fill: INDIGO,

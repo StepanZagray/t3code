@@ -18,9 +18,9 @@ import {
 import * as Predicate from "effect/Predicate";
 import { acpRegistryClient } from "@t3tools/provider-acp-registry/client";
 import { cursorClient } from "@t3tools/provider-cursor/client";
-import { intuitionClient } from "@t3tools/provider-intuition/client";
 import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
+import { nousClient } from "@t3tools/provider-nous/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
 import {
@@ -38,9 +38,9 @@ const providerSecretFields = new Map([
   ["antigravity", secretSettingsFields(AntigravitySettings)],
   ...[
     cursorClient,
-    intuitionClient,
     kiroClient,
     museClient,
+    nousClient,
     openCodeClient,
     piClient,
     acpRegistryClient,
