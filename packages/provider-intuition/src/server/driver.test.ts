@@ -86,7 +86,7 @@ describe("IntuitionModel provider registration & command resolution", () => {
       },
     );
 
-    // 3. Local ReasonModel release build wins over PATH when present on disk.
+    // 3. Local IntuitionModel release build wins over PATH when present on disk.
     assert.equal(
       resolveIntuitionBinaryPath({
         settings: decodeSettings({}),

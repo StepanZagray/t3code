@@ -28,7 +28,7 @@ import type { IntuitionSettings } from "../settings.ts";
 export const INTUITION_DRIVER_KIND = ProviderDriverKind.make("intuition");
 export const INTUITION_BIN_ENV = "INTUITION_BIN";
 export const INTUITION_DEFAULT_RELEASE_BINARY =
-  "/home/stepan/Projects/code/ReasonModel/tools/intuition-cli/target/release/intuition";
+  "/home/stepan/Projects/code/IntuitionModel/tools/intuition-cli/target/release/intuition";
 export const INTUITION_PATH_BINARY = "intuition";
 export const INTUITION_ACP_ARGS = ["acp"] as const;
 
