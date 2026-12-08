@@ -4,7 +4,7 @@ import { readCustomModelEntries } from "@t3tools/shared/model";
 import { resolveSelfInvocation, type SelfInvocation } from "@t3tools/shared/nodeRuntime";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
+import type * as FileSystem from "effect/FileSystem";
 import type * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -36,7 +36,6 @@ import {
   INTUITION_DRIVER_KIND,
   type IntuitionDiscoveredConfiguration,
   makeIntuitionAcpRuntime,
-  resolveIntuitionBinaryPathEffect,
 } from "./acpSupport.ts";
 
 const INTUITION_PROVIDER = INTUITION_DRIVER_KIND;
@@ -75,25 +74,16 @@ function intuitionPromptFailure(cause: unknown) {
   });
 }
 
-function makeIntuitionAcpAdapterFlavor(
-  options: IntuitionAdapterV2Options,
-  resolveCommand: (environment: NodeJS.ProcessEnv) => Effect.Effect<string>,
-): AcpAdapterV2Flavor {
+function makeIntuitionAcpAdapterFlavor(options: IntuitionAdapterV2Options): AcpAdapterV2Flavor {
   const makeRuntime =
     options.makeRuntime ??
     ((input: AcpAdapterV2RuntimeInput) => {
       const { runtimePolicy: _runtimePolicy, processEnvironment, ...runtimeInput } = input;
-      const mergedEnv = { ...options.environment, ...processEnvironment };
-      return resolveCommand(mergedEnv).pipe(
-        Effect.flatMap((command) =>
-          makeIntuitionAcpRuntime({
-            ...runtimeInput,
-            settings: options.settings,
-            environment: mergedEnv,
-            command,
-          }),
-        ),
-      );
+      return makeIntuitionAcpRuntime({
+        ...runtimeInput,
+        settings: options.settings,
+        environment: { ...options.environment, ...processEnvironment },
+      });
     });
 
   return {
@@ -124,16 +114,9 @@ function makeIntuitionAcpAdapterFlavor(
 const makeIntuitionAdapterV2 = Effect.fn("makeIntuitionAdapterV2")(function* (
   options: IntuitionAdapterV2Options,
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const homeDirectory = yield* HostProcess.HomeDirectory;
-  const resolveCommand = (environment: NodeJS.ProcessEnv) =>
-    resolveIntuitionBinaryPathEffect(options.settings, environment).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
-    );
   return yield* makeAcpAdapterV2({
     instanceId: options.instanceId,
-    flavor: makeIntuitionAcpAdapterFlavor(options, resolveCommand),
+    flavor: makeIntuitionAcpAdapterFlavor(options),
     selfInvocation: options.selfInvocation,
     ...(options.nativeLogging === undefined ? {} : { nativeLogging: options.nativeLogging }),
     ...(options.testHooks === undefined ? {} : { testHooks: options.testHooks }),

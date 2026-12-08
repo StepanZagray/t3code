@@ -15,16 +15,6 @@ export const intuitionClient = defineProviderClient({
   driverKind: ProviderDriverKind.make("intuition"),
   label: "IntuitionModel",
   settingsSchema: IntuitionSettings,
-  environmentFields: [
-    {
-      name: "INTUITION_BIN",
-      label: "Intuition binary path",
-      description:
-        "Optional override for the `intuition` Rust ACP binary (overrides default build path and PATH).",
-      placeholder: "/path/to/intuition",
-      sensitive: false,
-    },
-  ],
   icon: {
     viewBox: "0 0 24 24",
     fill: INDIGO,

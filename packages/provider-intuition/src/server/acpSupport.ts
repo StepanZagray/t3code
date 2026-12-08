@@ -5,10 +5,8 @@ import {
   type ProviderOptionDescriptor,
   type RuntimeMode,
 } from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -22,14 +20,10 @@ import {
   acpProviderOptionDescriptors,
   flattenSelectChoices,
 } from "@t3tools/provider-acp/server/sessionConfig";
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import type { IntuitionSettings } from "../settings.ts";
 
 export const INTUITION_DRIVER_KIND = ProviderDriverKind.make("intuition");
-export const INTUITION_BIN_ENV = "INTUITION_BIN";
-export const INTUITION_DEFAULT_RELEASE_BINARY =
-  "/home/stepan/Projects/code/IntuitionModel/tools/intuition-cli/target/release/intuition";
-export const INTUITION_PATH_BINARY = "intuition";
+export const INTUITION_DEFAULT_BINARY = "intuition";
 export const INTUITION_ACP_ARGS = ["acp"] as const;
 
 export const INTUITION_SUPPORTED_RUNTIME_MODES = [
@@ -52,67 +46,16 @@ export interface IntuitionDiscoveredConfiguration {
 
 const MAX_DISCOVERED_MODELS = 128;
 
-export function resolveIntuitionBinaryPath(input: {
-  readonly settings: IntuitionAcpRuntimeSettings | null | undefined;
-  readonly environment?: NodeJS.ProcessEnv;
-  readonly homeDirectory?: string;
-  readonly defaultBinaryExists: boolean;
-}): string {
-  const expand = (value: string) =>
-    input.homeDirectory ? expandHomePath(value, input.homeDirectory) : value;
-  const configured = input.settings?.binaryPath?.trim();
-  if (configured) {
-    return expand(configured);
-  }
-  const fromEnv = input.environment?.[INTUITION_BIN_ENV]?.trim();
-  if (fromEnv) {
-    return expand(fromEnv);
-  }
-  if (input.defaultBinaryExists) {
-    return INTUITION_DEFAULT_RELEASE_BINARY;
-  }
-  return INTUITION_PATH_BINARY;
-}
-
-export const resolveIntuitionBinaryPathEffect = Effect.fn(
-  "IntuitionAcpSupport.resolveIntuitionBinaryPath",
-)(function* (
+export function buildIntuitionAcpSpawnInput(
   settings: IntuitionAcpRuntimeSettings | null | undefined,
+  cwd: string,
   environment?: NodeJS.ProcessEnv,
-): Effect.fn.Return<string, never, FileSystem.FileSystem> {
-  const homeDirectory = yield* HostProcess.HomeDirectory;
-  const fs = yield* FileSystem.FileSystem;
-  const configured = settings?.binaryPath?.trim();
-  const fromEnv = environment?.[INTUITION_BIN_ENV]?.trim();
-  const defaultBinaryExists =
-    configured || fromEnv
-      ? false
-      : yield* fs.exists(INTUITION_DEFAULT_RELEASE_BINARY).pipe(Effect.orElseSucceed(() => false));
-  return resolveIntuitionBinaryPath({
-    settings,
-    ...(environment === undefined ? {} : { environment }),
-    homeDirectory,
-    defaultBinaryExists,
-  });
-});
-
-export function buildIntuitionAcpSpawnInput(input: {
-  readonly settings: IntuitionAcpRuntimeSettings | null | undefined;
-  readonly cwd: string;
-  readonly environment?: NodeJS.ProcessEnv;
-  readonly homeDirectory?: string;
-  readonly defaultBinaryExists: boolean;
-}): AcpSessionRuntime.AcpSpawnInput {
+): AcpSessionRuntime.AcpSpawnInput {
   return {
-    command: resolveIntuitionBinaryPath({
-      settings: input.settings,
-      ...(input.environment === undefined ? {} : { environment: input.environment }),
-      ...(input.homeDirectory === undefined ? {} : { homeDirectory: input.homeDirectory }),
-      defaultBinaryExists: input.defaultBinaryExists,
-    }),
+    command: settings?.binaryPath || INTUITION_DEFAULT_BINARY,
     args: [...INTUITION_ACP_ARGS],
-    cwd: input.cwd,
-    ...(input.environment === undefined ? {} : { env: input.environment }),
+    cwd,
+    ...(environment === undefined ? {} : { env: environment }),
   };
 }
 
@@ -164,7 +107,6 @@ export interface IntuitionAcpRuntimeInput extends Omit<
 > {
   readonly settings: IntuitionAcpRuntimeSettings | null | undefined;
   readonly environment?: NodeJS.ProcessEnv;
-  readonly command: string;
 }
 
 export const makeIntuitionAcpRuntime = Effect.fn("IntuitionAcpSupport.makeIntuitionAcpRuntime")(
@@ -175,16 +117,11 @@ export const makeIntuitionAcpRuntime = Effect.fn("IntuitionAcpSupport.makeIntuit
     EffectAcpErrors.AcpError,
     ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
   > {
-    const { settings: _settings, environment, command, ...runtimeOptions } = input;
+    const { settings, environment, ...runtimeOptions } = input;
     const context = yield* Layer.build(
       AcpSessionRuntime.layer({
         ...runtimeOptions,
-        spawn: {
-          command,
-          args: [...INTUITION_ACP_ARGS],
-          cwd: input.cwd,
-          ...(environment === undefined ? {} : { env: environment }),
-        },
+        spawn: buildIntuitionAcpSpawnInput(settings, input.cwd, environment),
       }),
     );
     return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(Effect.provide(context));

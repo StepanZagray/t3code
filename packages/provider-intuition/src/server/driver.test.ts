@@ -8,7 +8,6 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
@@ -24,11 +23,8 @@ import {
   buildIntuitionAcpSpawnInput,
   extractIntuitionDiscoveredConfiguration,
   INTUITION_ACP_ARGS,
-  INTUITION_BIN_ENV,
-  INTUITION_DEFAULT_RELEASE_BINARY,
+  INTUITION_DEFAULT_BINARY,
   INTUITION_DRIVER_KIND,
-  INTUITION_PATH_BINARY,
-  resolveIntuitionBinaryPath,
 } from "./acpSupport.ts";
 import { IntuitionProviderCapabilitiesV2 } from "./adapter.ts";
 import { IntuitionDriver } from "./driver.ts";
@@ -51,68 +47,36 @@ describe("IntuitionModel provider registration & command resolution", () => {
     assert.isNotEmpty(intuitionClient.icon.paths);
   });
 
-  it("resolves binary path in priority order and always passes ['acp']", () => {
-    // 1. Explicit settings.binaryPath wins over INTUITION_BIN and default release path.
-    assert.deepEqual(
-      buildIntuitionAcpSpawnInput({
-        settings: decodeSettings({ binaryPath: "~/bin/custom-intuition" }),
-        cwd: "/work",
-        environment: { [INTUITION_BIN_ENV]: "/env/intuition" },
-        homeDirectory: "/home/dev",
-        defaultBinaryExists: true,
-      }),
-      {
-        command: "/home/dev/bin/custom-intuition",
-        args: ["acp"],
-        cwd: "/work",
-        env: { [INTUITION_BIN_ENV]: "/env/intuition" },
-      },
-    );
+  it("resolves binary path from settings or defaults to `intuition` on PATH and always passes ['acp']", () => {
+    assert.equal(decodeSettings({}).binaryPath, INTUITION_DEFAULT_BINARY);
+    assert.equal(decodeSettings({ binaryPath: "" }).binaryPath, INTUITION_DEFAULT_BINARY);
 
-    // 2. INTUITION_BIN wins over default release path and PATH.
     assert.deepEqual(
-      buildIntuitionAcpSpawnInput({
-        settings: decodeSettings({}),
-        cwd: "/work",
-        environment: { [INTUITION_BIN_ENV]: "/opt/intuition/bin/intuition" },
-        homeDirectory: "/home/dev",
-        defaultBinaryExists: true,
-      }),
+      buildIntuitionAcpSpawnInput(
+        decodeSettings({ binaryPath: "/opt/intuition/bin/intuition" }),
+        "/work",
+        { FOO: "bar" },
+      ),
       {
         command: "/opt/intuition/bin/intuition",
         args: [...INTUITION_ACP_ARGS],
         cwd: "/work",
-        env: { [INTUITION_BIN_ENV]: "/opt/intuition/bin/intuition" },
+        env: { FOO: "bar" },
       },
     );
 
-    // 3. Local IntuitionModel release build wins over PATH when present on disk.
-    assert.equal(
-      resolveIntuitionBinaryPath({
-        settings: decodeSettings({}),
-        environment: {},
-        homeDirectory: "/home/dev",
-        defaultBinaryExists: true,
-      }),
-      INTUITION_DEFAULT_RELEASE_BINARY,
-    );
+    assert.deepEqual(buildIntuitionAcpSpawnInput(decodeSettings({}), "/work", {}), {
+      command: INTUITION_DEFAULT_BINARY,
+      args: ["acp"],
+      cwd: "/work",
+      env: {},
+    });
 
-    // 4. Falls back to `intuition` on PATH when unset and default build is absent.
-    assert.deepEqual(
-      buildIntuitionAcpSpawnInput({
-        settings: decodeSettings({}),
-        cwd: "/work",
-        environment: {},
-        homeDirectory: "/home/dev",
-        defaultBinaryExists: false,
-      }),
-      {
-        command: INTUITION_PATH_BINARY,
-        args: ["acp"],
-        cwd: "/work",
-        env: {},
-      },
-    );
+    assert.deepEqual(buildIntuitionAcpSpawnInput(undefined, "/work"), {
+      command: INTUITION_DEFAULT_BINARY,
+      args: ["acp"],
+      cwd: "/work",
+    });
   });
 
   it("exposes default SB8R models and merges dynamically discovered ACP session models & configOptions", () => {
@@ -283,7 +247,7 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
     }),
   );
 
-  it.effect("reports clean unavailable status with setup hint when binary is absent", () =>
+  it.effect("reports clean unavailable status when binary is absent", () =>
     Effect.gen(function* () {
       const launches: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
         [];
@@ -295,7 +259,6 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
         config: decodeSettings({}),
       }).pipe(
         Effect.provideService(HostProcess.Environment, {}),
-        Effect.provide(FileSystem.layerNoop({ exists: () => Effect.succeed(false) })),
         Effect.provideService(
           ChildProcessSpawner.ChildProcessSpawner,
           versionSpawner(launches, "missing"),
@@ -304,43 +267,47 @@ it.layer(layerTest)("IntuitionDriver runtime probes", (it) => {
       const snapshot = yield* instance.snapshot.refresh;
       assert.isFalse(snapshot.installed);
       assert.equal(snapshot.status, "error");
-      assert.include(snapshot.message ?? "", "INTUITION_BIN");
-      assert.include(snapshot.message ?? "", INTUITION_DEFAULT_RELEASE_BINARY);
+      assert.equal(
+        snapshot.message,
+        "IntuitionModel CLI (`intuition`) is not installed or not on PATH.",
+      );
       assert.deepEqual(launches, [{ command: "intuition", args: ["--version"] }]);
     }),
   );
 
-  it.effect("probes INTUITION_BIN and reports ready with default models when binary responds", () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const launches: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
-        [];
-      const instance = yield* IntuitionDriver.create({
-        instanceId: ProviderInstanceId.make("intuition"),
-        displayName: undefined,
-        enabled: true,
-        environment: [{ name: INTUITION_BIN_ENV, value: "~/bin/intuition", sensitive: false }],
-        config: decodeSettings({}),
-      }).pipe(
-        Effect.provideService(HostProcess.HomeDirectory, "/test-home"),
-        Effect.provideService(HostProcess.Environment, {}),
-        Effect.provideService(
-          ChildProcessSpawner.ChildProcessSpawner,
-          versionSpawner(launches, "ready"),
-        ),
-      );
-      const snapshot = yield* instance.snapshot.refresh;
-      assert.isTrue(snapshot.installed);
-      assert.equal(snapshot.status, "ready");
-      assert.equal(snapshot.version, "0.1.0");
-      assert.equal(snapshot.auth.status, "authenticated");
-      assert.deepEqual(launches, [
-        { command: path.join("/test-home", "bin", "intuition"), args: ["--version"] },
-      ]);
-      assert.deepEqual(
-        snapshot.models.map((model) => model.slug),
-        ["sb8r-0.5b-latest", "sb8r-0.5b-10gb", "sb8r-mock"],
-      );
-    }),
+  it.effect(
+    "expands configured binaryPath and reports ready with default models when binary responds",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const launches: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> =
+          [];
+        const instance = yield* IntuitionDriver.create({
+          instanceId: ProviderInstanceId.make("intuition"),
+          displayName: undefined,
+          enabled: true,
+          environment: [],
+          config: decodeSettings({ binaryPath: "~/bin/intuition" }),
+        }).pipe(
+          Effect.provideService(HostProcess.HomeDirectory, "/test-home"),
+          Effect.provideService(HostProcess.Environment, {}),
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            versionSpawner(launches, "ready"),
+          ),
+        );
+        const snapshot = yield* instance.snapshot.refresh;
+        assert.isTrue(snapshot.installed);
+        assert.equal(snapshot.status, "ready");
+        assert.equal(snapshot.version, "0.1.0");
+        assert.equal(snapshot.auth.status, "authenticated");
+        assert.deepEqual(launches, [
+          { command: path.join("/test-home", "bin", "intuition"), args: ["--version"] },
+        ]);
+        assert.deepEqual(
+          snapshot.models.map((model) => model.slug),
+          ["sb8r-0.5b-latest", "sb8r-0.5b-10gb", "sb8r-mock"],
+        );
+      }),
   );
 });

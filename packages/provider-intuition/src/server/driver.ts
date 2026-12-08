@@ -2,7 +2,6 @@ import { TextGenerationError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
-import * as FileSystem from "effect/FileSystem";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -64,7 +63,6 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
 export type IntuitionDriverEnv =
   | IntuitionAdapterV2DriverEnv
   | ChildProcessSpawner.ChildProcessSpawner
-  | FileSystem.FileSystem
   | ProviderHost.ProviderHost;
 
 export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverEnv> = {
@@ -84,8 +82,6 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
     config,
   }) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const fs = yield* FileSystem.FileSystem;
-    const homeDirectory = yield* HostProcess.HomeDirectory;
     const processEnv = yield* mergeProviderInstanceEnvironment(
       environment,
       yield* HostProcess.Environment,
@@ -104,7 +100,7 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
     const effectiveConfig = {
       ...config,
       enabled,
-      binaryPath: config.binaryPath ? expandHomePath(config.binaryPath, homeDirectory) : "",
+      binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     } satisfies IntuitionSettings;
 
     const discoveredRef = yield* Ref.make<IntuitionDiscoveredConfiguration | null>(null);
@@ -142,8 +138,6 @@ export const IntuitionDriver: ProviderDriver<IntuitionSettings, IntuitionDriverE
         ),
         Effect.map(stampIdentity),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Effect.provideService(FileSystem.FileSystem, fs),
-        Effect.provideService(HostProcess.HomeDirectory, homeDirectory),
       ),
       enrichSnapshot: Effect.fn("IntuitionDriver.enrichSnapshot")(function* ({
         settings,

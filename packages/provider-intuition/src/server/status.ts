@@ -3,7 +3,6 @@ import { createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import type * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import { ChildProcess, type ChildProcessSpawner } from "effect/process";
@@ -21,11 +20,10 @@ import {
 } from "@t3tools/provider-core/server/snapshotProbe";
 import type { IntuitionSettings } from "../settings.ts";
 import {
-  INTUITION_DEFAULT_RELEASE_BINARY,
+  INTUITION_DEFAULT_BINARY,
   INTUITION_DRIVER_KIND,
   INTUITION_SUPPORTED_RUNTIME_MODES,
   type IntuitionDiscoveredConfiguration,
-  resolveIntuitionBinaryPathEffect,
 } from "./acpSupport.ts";
 
 const INTUITION_PRESENTATION = {
@@ -145,10 +143,11 @@ export const buildInitialIntuitionProviderSnapshot = Effect.fn(
 });
 
 const runIntuitionCli = Effect.fn("IntuitionProvider.runIntuitionCli")(function* (
-  command: string,
+  settings: IntuitionSettings,
   args: ReadonlyArray<string>,
   environment: NodeJS.ProcessEnv,
 ) {
+  const command = settings.binaryPath || INTUITION_DEFAULT_BINARY;
   const spawnCommand = yield* resolveSpawnCommand(command, args, { env: environment });
   return yield* spawnAndCollect(
     command,
@@ -159,18 +158,11 @@ const runIntuitionCli = Effect.fn("IntuitionProvider.runIntuitionCli")(function*
   );
 });
 
-const missingBinaryMessage = (command: string): string =>
-  `IntuitionModel CLI (\`${command}\`) was not found. Build \`intuition\` at \`${INTUITION_DEFAULT_RELEASE_BINARY}\`, set \`INTUITION_BIN\`, or configure Binary path in Settings.`;
-
 export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderStatus")(function* (
   settings: IntuitionSettings,
   environment: NodeJS.ProcessEnv,
   discovered?: IntuitionDiscoveredConfiguration | null,
-): Effect.fn.Return<
-  ServerProviderDraft,
-  never,
-  ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem
-> {
+): Effect.fn.Return<ServerProviderDraft, never, ChildProcessSpawner.ChildProcessSpawner> {
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
   if (!settings.enabled) {
     return snapshot(
@@ -188,8 +180,7 @@ export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderSta
   }
 
   const probeEnvironment = providerProbeEnvironment(environment);
-  const command = yield* resolveIntuitionBinaryPathEffect(settings, environment);
-  const versionResult = yield* runIntuitionCli(command, ["--version"], probeEnvironment).pipe(
+  const versionResult = yield* runIntuitionCli(settings, ["--version"], probeEnvironment).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs("intuition", VERSION_PROBE_TIMEOUT_MS, environment),
     ),
@@ -206,8 +197,8 @@ export const checkIntuitionProviderStatus = Effect.fn("checkIntuitionProviderSta
         status: "error",
         auth: { status: "unknown" },
         message: missing
-          ? missingBinaryMessage(command)
-          : `Failed to run \`${command} --version\`.`,
+          ? "IntuitionModel CLI (`intuition`) is not installed or not on PATH."
+          : "Failed to run `intuition --version`.",
       },
       discovered,
     );
