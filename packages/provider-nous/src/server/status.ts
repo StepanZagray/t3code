@@ -28,7 +28,7 @@ import {
 
 const NOUS_PRESENTATION = {
   displayName: "Nous",
-  showInteractionModeToggle: false,
+  showInteractionModeToggle: true,
   supportedRuntimeModes: NOUS_SUPPORTED_RUNTIME_MODES,
 } as const;
 
@@ -37,24 +37,17 @@ const VERSION_PROBE_TIMEOUT_MS = 10_000;
 
 export const NOUS_DEFAULT_MODEL_SLUG = "sb8r-0.5b-latest";
 
+/**
+ * Fallback picker list used only until the Nous ACP session reports its models. It holds the single live
+ * flagship alias, which the IntuitionModel server resolves to the newest training-stage checkpoint
+ * (rl > sft > posttrain > midtrain > pretrain `ck_latest.pt`).
+ */
 export const NOUS_DEFAULT_MODELS: ReadonlyArray<ServerProviderModel> = [
   {
-    slug: "sb8r-0.5b-latest",
+    slug: NOUS_DEFAULT_MODEL_SLUG,
     name: "SB8R-0.5B-1M Latest",
     isCustom: false,
     isDefault: true,
-    capabilities: EMPTY_CAPABILITIES,
-  },
-  {
-    slug: "sb8r-0.5b-10gb",
-    name: "SB8R-0.5B-1M 10GB",
-    isCustom: false,
-    capabilities: EMPTY_CAPABILITIES,
-  },
-  {
-    slug: "sb8r-mock",
-    name: "SB8R Mock (Offline Test)",
-    isCustom: false,
     capabilities: EMPTY_CAPABILITIES,
   },
 ];
@@ -73,26 +66,19 @@ export function mergeNousModels(
     discoveredModels.length === 0
       ? NOUS_DEFAULT_MODELS.map((model) => ({ ...model, capabilities }))
       : (() => {
+          // Discovered models replace the fallbacks outright, so retired checkpoints never creep back in.
           const seen = new Set<string>();
           const hasDiscoveredDefault = discoveredModels.some((model) => model.isDefault === true);
           const merged: Array<ServerProviderModel> = [];
           for (const model of discoveredModels) {
             if (seen.has(model.slug)) continue;
             seen.add(model.slug);
+            const isDefault = hasDiscoveredDefault ? model.isDefault === true : merged.length === 0;
             merged.push({
               slug: model.slug,
               name: model.name,
               isCustom: false,
-              ...(model.isDefault ? { isDefault: true } : {}),
-              capabilities,
-            });
-          }
-          for (const fallback of NOUS_DEFAULT_MODELS) {
-            if (seen.has(fallback.slug)) continue;
-            seen.add(fallback.slug);
-            merged.push({
-              ...fallback,
-              ...(hasDiscoveredDefault ? { isDefault: undefined } : {}),
+              ...(isDefault ? { isDefault: true } : {}),
               capabilities,
             });
           }

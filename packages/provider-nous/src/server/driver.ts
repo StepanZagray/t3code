@@ -1,4 +1,4 @@
-import { TextGenerationError } from "@t3tools/contracts";
+import { type ServerProviderSlashCommand, TextGenerationError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
@@ -60,6 +60,64 @@ const unsupportedTextGeneration: ProviderTextGeneration = (() => {
   };
 })();
 
+/** A change the driver folds into the managed snapshot. */
+export type NousLiveSnapshotChange =
+  | { readonly _tag: "discovered"; readonly discovered: NousDiscoveredConfiguration }
+  | {
+      readonly _tag: "commands";
+      readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand>;
+    };
+
+/**
+ * Live state observed from `nous acp` sessions — discovered models/options and the
+ * slash commands advertised via `available_commands_update` — plus a change stream the
+ * managed snapshot follows. `applyTo` re-applies the latest commands so a status
+ * refresh does not wipe them from the composer slash menu.
+ */
+export const makeNousLiveSnapshotState = Effect.fn("NousDriver.makeLiveSnapshotState")(
+  function* () {
+    const discoveredRef = yield* Ref.make<NousDiscoveredConfiguration | null>(null);
+    const slashCommandsRef = yield* Ref.make<ReadonlyArray<ServerProviderSlashCommand> | null>(
+      null,
+    );
+    const changes = yield* Effect.acquireRelease(
+      PubSub.unbounded<NousLiveSnapshotChange>(),
+      PubSub.shutdown,
+    );
+    const publishIfChanged = <A>(
+      ref: Ref.Ref<A | null>,
+      next: A,
+      change: NousLiveSnapshotChange,
+    ): Effect.Effect<void> =>
+      Ref.modify(ref, (current) =>
+        Equal.equals(current, next) ? ([false, current] as const) : ([true, next] as const),
+      ).pipe(
+        Effect.flatMap((changed) =>
+          changed ? PubSub.publish(changes, change).pipe(Effect.asVoid) : Effect.void,
+        ),
+      );
+    return {
+      getDiscovered: Ref.get(discoveredRef),
+      publishDiscovered: (discovered: NousDiscoveredConfiguration) =>
+        publishIfChanged(discoveredRef, discovered, { _tag: "discovered", discovered }),
+      publishAvailableCommands: (slashCommands: ReadonlyArray<ServerProviderSlashCommand>) =>
+        publishIfChanged(slashCommandsRef, slashCommands, {
+          _tag: "commands",
+          slashCommands,
+        }),
+      applyTo: <S extends { readonly slashCommands: ReadonlyArray<ServerProviderSlashCommand> }>(
+        snapshot: S,
+      ): Effect.Effect<S> =>
+        Ref.get(slashCommandsRef).pipe(
+          Effect.map((slashCommands) =>
+            slashCommands === null ? snapshot : { ...snapshot, slashCommands },
+          ),
+        ),
+      changes,
+    };
+  },
+);
+
 export type NousDriverEnv =
   | NousAdapterV2DriverEnv
   | ChildProcessSpawner.ChildProcessSpawner
@@ -103,21 +161,7 @@ export const NousDriver: ProviderDriver<NousSettings, NousDriverEnv> = {
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
     } satisfies NousSettings;
 
-    const discoveredRef = yield* Ref.make<NousDiscoveredConfiguration | null>(null);
-    const discoveredChanges = yield* Effect.acquireRelease(
-      PubSub.unbounded<NousDiscoveredConfiguration>(),
-      PubSub.shutdown,
-    );
-    const publishDiscovered = (discovered: NousDiscoveredConfiguration) =>
-      Ref.modify(discoveredRef, (current) =>
-        Equal.equals(current, discovered)
-          ? ([false, current] as const)
-          : ([true, discovered] as const),
-      ).pipe(
-        Effect.flatMap((changed) =>
-          changed ? PubSub.publish(discoveredChanges, discovered).pipe(Effect.asVoid) : Effect.void,
-        ),
-      );
+    const live = yield* makeNousLiveSnapshotState();
 
     const snapshotSettings = yield* makeProviderSnapshotSettingsSource(effectiveConfig);
     const snapshot = yield* makeManagedServerProvider<ProviderSnapshotSettings<NousSettings>>({
@@ -126,17 +170,19 @@ export const NousDriver: ProviderDriver<NousSettings, NousDriverEnv> = {
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       initialSnapshot: (settings) =>
-        Ref.get(discoveredRef).pipe(
+        live.getDiscovered.pipe(
           Effect.flatMap((discovered) =>
             buildInitialNousProviderSnapshot(settings.provider, discovered),
           ),
           Effect.map(stampIdentity),
+          Effect.flatMap(live.applyTo),
         ),
-      checkProvider: Ref.get(discoveredRef).pipe(
+      checkProvider: live.getDiscovered.pipe(
         Effect.flatMap((discovered) =>
           checkNousProviderStatus(effectiveConfig, processEnv, discovered),
         ),
         Effect.map(stampIdentity),
+        Effect.flatMap(live.applyTo),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
       enrichSnapshot: Effect.fn("NousDriver.enrichSnapshot")(function* ({
@@ -146,14 +192,15 @@ export const NousDriver: ProviderDriver<NousSettings, NousDriverEnv> = {
         signalEnriched,
       }) {
         yield* signalEnriched;
-        yield* Stream.fromPubSub(discoveredChanges).pipe(
-          Stream.runForEach((discovered) =>
+        yield* Stream.fromPubSub(live.changes).pipe(
+          Stream.runForEach((change) =>
             getSnapshot.pipe(
               Effect.flatMap((current) =>
-                publishSnapshot({
-                  ...current,
-                  models: mergeNousModels(settings.provider, discovered),
-                }),
+                publishSnapshot(
+                  change._tag === "discovered"
+                    ? { ...current, models: mergeNousModels(settings.provider, change.discovered) }
+                    : { ...current, slashCommands: change.slashCommands },
+                ),
               ),
             ),
           ),
@@ -171,7 +218,10 @@ export const NousDriver: ProviderDriver<NousSettings, NousDriverEnv> = {
       ),
     );
 
-    const orchestrationAdapter = yield* makeNousAdapterV2Driver(publishDiscovered)
+    const orchestrationAdapter = yield* makeNousAdapterV2Driver(
+      live.publishDiscovered,
+      live.publishAvailableCommands,
+    )
       .create({
         instanceId,
         displayName,

@@ -28,6 +28,7 @@ export const NOUS_ACP_ARGS = ["acp"] as const;
 
 export const NOUS_SUPPORTED_RUNTIME_MODES = [
   "approval-required",
+  "auto-accept-edits",
   "full-access",
 ] as const satisfies ReadonlyArray<RuntimeMode>;
 

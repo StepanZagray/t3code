@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
@@ -25,9 +26,11 @@ import {
   NOUS_ACP_ARGS,
   NOUS_DEFAULT_BINARY,
   NOUS_DRIVER_KIND,
+  NOUS_SUPPORTED_RUNTIME_MODES,
 } from "./acpSupport.ts";
 import { NousProviderCapabilitiesV2 } from "./adapter.ts";
-import { NousDriver } from "./driver.ts";
+import { makeNousLiveSnapshotState, NousDriver } from "./driver.ts";
+import { buildInitialNousProviderSnapshot } from "./status.ts";
 import { NOUS_DEFAULT_MODELS, NOUS_DEFAULT_MODEL_SLUG, mergeNousModels } from "./status.ts";
 
 const decodeSettings = Schema.decodeUnknownSync(NousSettings);
@@ -73,16 +76,47 @@ describe("Nous provider registration & command resolution", () => {
     });
   });
 
-  it("exposes default SB8R models and merges dynamically discovered ACP session models & configOptions", () => {
+  it("exposes only the live SB8R flagship model and lets discovered ACP models replace it", () => {
     assert.deepEqual(
-      NOUS_DEFAULT_MODELS.map((model) => [model.slug, model.name]),
-      [
-        ["sb8r-0.5b-latest", "SB8R-0.5B-1M Latest"],
-        ["sb8r-0.5b-10gb", "SB8R-0.5B-1M 10GB"],
-        ["sb8r-mock", "SB8R Mock (Offline Test)"],
-      ],
+      NOUS_DEFAULT_MODELS.map((model) => [model.slug, model.name, model.isDefault, model.isCustom]),
+      [["sb8r-0.5b-latest", "SB8R-0.5B-1M Latest", true, false]],
     );
     assert.equal(NOUS_DEFAULT_MODEL_SLUG, "sb8r-0.5b-latest");
+    assert.deepEqual(
+      mergeNousModels(decodeSettings({}), null).map((model) => model.slug),
+      ["sb8r-0.5b-latest"],
+    );
+    assert.deepEqual(
+      mergeNousModels(decodeSettings({}), { models: [], optionDescriptors: [] }).map(
+        (model) => model.slug,
+      ),
+      ["sb8r-0.5b-latest"],
+    );
+
+    // A server advertising only the live alias yields exactly that one picker entry.
+    const liveOnly = mergeNousModels(decodeSettings({}), {
+      models: [
+        { slug: "sb8r-0.5b-latest", name: "SB8R-0.5B-1M Latest (midtrain)", isDefault: true },
+      ],
+      optionDescriptors: [],
+    });
+    assert.deepEqual(
+      liveOnly.map((model) => [model.slug, model.name, model.isDefault]),
+      [["sb8r-0.5b-latest", "SB8R-0.5B-1M Latest (midtrain)", true]],
+    );
+
+    // No discovered default: the first discovered model becomes the default.
+    const noDefault = mergeNousModels(decodeSettings({}), {
+      models: [
+        { slug: "sb8r-0.5b-exp", name: "SB8R Experimental" },
+        { slug: "sb8r-0.5b-exp", name: "Duplicate" },
+      ],
+      optionDescriptors: [],
+    });
+    assert.deepEqual(
+      noDefault.map((model) => [model.slug, model.isDefault]),
+      [["sb8r-0.5b-exp", true]],
+    );
 
     const fromModelState = extractNousDiscoveredConfiguration(
       [
@@ -122,11 +156,13 @@ describe("Nous provider registration & command resolution", () => {
       decodeSettings({ customModels: ["sb8r-custom-ckpt"] }),
       fromModelState,
     );
+    // Discovered models replace the fallbacks: no sb8r-0.5b-latest / 10gb fallback creeps back in.
     assert.deepEqual(
       merged.map((model) => model.slug),
-      ["sb8r-0.5b-40gb", "sb8r-mock", "sb8r-0.5b-latest", "sb8r-0.5b-10gb", "sb8r-custom-ckpt"],
+      ["sb8r-0.5b-40gb", "sb8r-mock", "sb8r-custom-ckpt"],
     );
     assert.equal(merged[0]?.isDefault, true);
+    assert.isTrue(merged.slice(1).every((model) => model.isDefault !== true));
     assert.equal(merged[0]?.capabilities?.optionDescriptors?.[0]?.id, "thought_level");
 
     const fromConfigOption = extractNousDiscoveredConfiguration([
@@ -149,6 +185,13 @@ describe("Nous provider registration & command resolution", () => {
         ["sb8r-0.5b-latest", "SB8R Latest (Config)", true],
         ["sb8r-0.5b-exp", "SB8R Experimental", undefined],
       ],
+    );
+  });
+
+  it("exposes all three permission modes", () => {
+    assert.deepEqual(
+      [...NOUS_SUPPORTED_RUNTIME_MODES],
+      ["approval-required", "auto-accept-edits", "full-access"],
     );
   });
 
@@ -237,7 +280,10 @@ it.layer(layerTest)("NousDriver runtime probes", (it) => {
       assert.isFalse(snapshot.enabled);
       assert.equal(snapshot.status, "disabled");
       assert.equal(snapshot.driver, NOUS_DRIVER_KIND);
-      assert.equal(snapshot.models.length, 3);
+      assert.deepEqual(
+        snapshot.models.map((model) => model.slug),
+        ["sb8r-0.5b-latest"],
+      );
     }),
   );
 
@@ -296,9 +342,50 @@ it.layer(layerTest)("NousDriver runtime probes", (it) => {
           { command: path.join("/test-home", "bin", "nous"), args: ["--version"] },
         ]);
         assert.deepEqual(
-          snapshot.models.map((model) => model.slug),
-          ["sb8r-0.5b-latest", "sb8r-0.5b-10gb", "sb8r-mock"],
+          snapshot.models.map((model) => [model.slug, model.isDefault]),
+          [["sb8r-0.5b-latest", true]],
         );
+        assert.isTrue(snapshot.showInteractionModeToggle);
+        assert.deepEqual(snapshot.supportedRuntimeModes, [
+          "approval-required",
+          "auto-accept-edits",
+          "full-access",
+        ]);
       }),
+  );
+
+  it.effect(
+    "folds advertised slash commands into the snapshot and keeps them across refreshes",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const live = yield* makeNousLiveSnapshotState();
+          const subscription = yield* PubSub.subscribe(live.changes);
+
+          const base = yield* buildInitialNousProviderSnapshot(decodeSettings({}));
+          assert.deepEqual((yield* live.applyTo(base)).slashCommands, base.slashCommands);
+
+          const commands = [
+            { name: "compact", description: "Compact the conversation" },
+            { name: "review", input: { hint: "path" } },
+          ];
+          yield* live.publishAvailableCommands(commands);
+          // Identical updates are deduplicated; a new discovery still flows through.
+          yield* live.publishAvailableCommands(commands.map((command) => ({ ...command })));
+          yield* live.publishDiscovered({
+            models: [{ slug: "sb8r-0.5b-exp", name: "SB8R Experimental" }],
+            optionDescriptors: [],
+          });
+
+          const changes = [yield* PubSub.take(subscription), yield* PubSub.take(subscription)];
+          assert.deepEqual(
+            changes.map((change) => change._tag),
+            ["commands", "discovered"],
+          );
+          // A status refresh rebuilds the snapshot; applyTo restores the live commands.
+          const refreshed = yield* live.applyTo(base);
+          assert.deepEqual(refreshed.slashCommands, commands);
+        }),
+      ),
   );
 });
